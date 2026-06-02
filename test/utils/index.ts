@@ -77,12 +77,14 @@ export interface Logger extends AstroIntegrationLogger {
     warn: Mock<(message: string) => void>
     error: Mock<(message: string) => void>
     debug: Mock<(message: string) => void>
+    flush: Mock<() => void>
+    close: Mock<() => void>
 }
 
 export function makeLogger(): Logger {
     const logger: Logger = {
         options: {
-            dest: {
+            destination: {
                 write: vi.fn()
             },
             level: 'info'
@@ -92,7 +94,9 @@ export function makeLogger(): Logger {
         info: vi.fn(),
         warn: vi.fn(),
         error: vi.fn(),
-        debug: vi.fn()
+        debug: vi.fn(),
+        flush: vi.fn(),
+        close: vi.fn()
     }
     return logger
 }

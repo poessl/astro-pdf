@@ -58,14 +58,17 @@ export default function pdf(options: Options): AstroIntegration {
                 cacheDir = fileURLToPath(config.cacheDir)
             },
             'astro:build:done': async ({ dir, pages, logger }) => {
+                const baseLogger = logger
                 const forked = logger.fork('')
                 logger = {
-                    ...logger,
-                    fork: logger.fork,
+                    ...baseLogger,
+                    fork: baseLogger.fork.bind(baseLogger),
                     info: (message: string) => forked.info(message),
-                    warn: logger.warn,
-                    error: logger.error,
-                    debug: logger.debug
+                    warn: (message: string) => baseLogger.warn(message),
+                    error: (message: string) => baseLogger.error(message),
+                    debug: (message: string) => baseLogger.debug(message),
+                    flush: () => baseLogger.flush(),
+                    close: () => baseLogger.close()
                 }
 
                 if (typeof cacheDir !== 'string') {
@@ -113,7 +116,7 @@ export default function pdf(options: Options): AstroIntegration {
                             url = server.url
                             close = server.close
                         } catch (e) {
-                            throw new Error('error when setting up server: ' + e)
+                            throw e
                         }
                         if (url) {
                             logger.info(`using server at ${blue(url.href)}`)
@@ -162,6 +165,8 @@ export default function pdf(options: Options): AstroIntegration {
                     let totalCount = queue.length
 
                     const generated: string[] = []
+                    let skippedCount = 0
+                    let count = 0
 
                     async function task(location: string, pageOptions: PageOptions, i: number = 1) {
                         const maxRuns = Math.max(pageOptions.maxRetries ?? 0, 0) + 1
@@ -170,16 +175,24 @@ export default function pdf(options: Options): AstroIntegration {
                         try {
                             const result = await processPage(location, pageOptions, env)
                             const pathname = result.output.pathname
-                            generated.push(pathname)
+                            if (!result.skipped) {
+                                generated.push(pathname)
+                            } else {
+                                skippedCount++
+                            }
 
                             const time = Date.now() - start
                             const src = result.src ? dim(' ← ' + result.src) : ''
                             const attempts = i > 1 ? dim(retryInfo) : ''
-                            logger.info(`${green('▶')} ${result.location}${src}${attempts}`)
+                            if (result.skipped) {
+                                logger.info(`${yellow('▶')} (skipped) ${result.location}${src}${attempts}`)
+                            } else {
+                                logger.info(`${green('▶')} ${result.location}${src}${attempts}`)
+                            }
 
                             const out = extname(pathname) !== '.pdf' ? yellow(pathname) : pathname
                             logger.info(
-                                `  ${blue('└─')} ${dim(`${out} (+${time}ms) (${generated.length}/${totalCount})`)}`
+                                `  ${blue('└─')} ${dim(`${out} (+${time}ms) (${++count}/${totalCount})`)}`
                             )
                         } catch (err) {
                             const attempts = maxRuns > 1 && i < maxRuns ? yellow(retryInfo) : retryInfo
@@ -226,8 +239,7 @@ export default function pdf(options: Options): AstroIntegration {
                             await options.browserCallback(browser)
                         }
                         await pMap(queue, ({ location, pageOptions }) => task(location, pageOptions), {
-                            concurrency,
-                            signal
+                            concurrency
                         })
                     } catch (err) {
                         if (!signal.aborted) {
@@ -245,8 +257,9 @@ export default function pdf(options: Options): AstroIntegration {
                             logger.warn(`${noExt} file${noExt === 1 ? '' : 's'} generated without .pdf extension`)
                         }
 
-                        if (generated.length < queue.length) {
-                            const n = queue.length - generated.length
+                        const completed = generated.length + skippedCount
+                        if (completed < queue.length) {
+                            const n = queue.length - completed
                             logger.error(red(`Failed to generate ${n} file${n === 1 ? '' : 's'}`))
                         }
                     }

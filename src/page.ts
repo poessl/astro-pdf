@@ -50,6 +50,7 @@ export class FatalError extends Error {
 }
 
 export interface PageResult {
+    skipped: boolean
     location: string
     src: string | null
     output: {
@@ -118,16 +119,6 @@ export async function processPage(location: string, pageOptions: PageOptions, en
         const url = page.url()
         const dest = baseUrl && url.startsWith(baseUrl?.origin) ? url.substring(baseUrl?.origin.length) : url
 
-        if (pageOptions.screen) {
-            await page.emulateMediaType('screen')
-        }
-        signal?.throwIfAborted()
-        if (pageOptions.callback) {
-            debug('running user callback')
-            await runCallback({ dest, src: location }, 'callback', pageOptions.callback, page)
-        }
-        signal?.throwIfAborted()
-
         const outPathRaw =
             typeof pageOptions.path === 'function'
                 ? await runCallback({ dest, src: location }, 'path', pageOptions.path, new URL(url), page)
@@ -142,9 +133,33 @@ export async function processPage(location: string, pageOptions: PageOptions, en
         }
 
         const dir = dirname(outPath)
+        if (pageOptions.screen) {
+            await page.emulateMediaType('screen')
+        }
+        signal?.throwIfAborted()
+        let skip = false
+        if (pageOptions.callback) {
+            debug('running user callback')
+            skip =
+                (await runCallback({ dest, src: location }, 'callback', pageOptions.callback, page, dir, outPath)) ===
+                false
+        }
+        signal?.throwIfAborted()
+
+        if (skip) {
+            return {
+                skipped: true,
+                src: location !== dest ? location : null,
+                location: dest,
+                output: {
+                    path: outPath,
+                    pathname: filepathToPathname(outPath, outDir)
+                }
+            }
+        }
+
         signal?.throwIfAborted()
         await mkdir(dir, { recursive: true })
-
         signal?.throwIfAborted()
 
         const { fd, path, err } = await openFd(outPath, pageOptions.ensurePath, debug, warn, signal)
@@ -195,6 +210,7 @@ export async function processPage(location: string, pageOptions: PageOptions, en
         signal?.throwIfAborted()
 
         return {
+            skipped: false,
             src: location !== dest ? location : null,
             location: dest,
             output: {

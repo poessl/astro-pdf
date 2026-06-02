@@ -366,9 +366,17 @@ export interface PageOptions {
      *
      * This can be used to modify the loaded page before generated the PDF, for example to remove certain elements, or {@link https://ler.quest/astro-pdf/loading-images/#lazily-loaded-images | eagerly load all images}.
      *
+     * Returning `false` skips PDF generation for this page.
+     *
      * @param page - The {@link https://pptr.dev/api/puppeteer.page | Puppeteer `Page`}
+     * @param outDir - Output directory where files are written
+     * @param outPath - Resolved output path for this page
      */
-    callback?: (page: Page) => void | Promise<void>
+    callback?: (
+        page: Page,
+        outDir?: string,
+        outPath?: string
+    ) => boolean | undefined | void | Promise<boolean | undefined | void>
 }
 
 /**
